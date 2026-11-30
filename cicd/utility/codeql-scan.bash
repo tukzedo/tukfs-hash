@@ -79,7 +79,7 @@ fScratchMake codeql || exit 2
 work="${scratch}"; src="${work}/src"; db="${work}/db"
 mkdir -p -- "${src}/tests" "${src}/.cargo" "${work}/rtarget" "${work}/tmp"
 export TMPDIR="${work}/tmp"
-cp -a -- Cargo.toml Cargo.lock build.rs src "${src}/"
+cp -a -- Cargo.toml Cargo.lock build.rs src toolkit "${src}/"
 ## The profiling build isn't released, and uuid's Display, which comes in with pprof, reads to CodeQL as a secret that every format! in the tree could log. So the copy has no profiling feature, pprof or src/profiling.rs, and its lock loses their crates, which only removes lines.
 sed -i -e '/^pprof = /d' -e '/^profiling = /d' "${src}/Cargo.toml"
 rm -f -- "${src}/src/profiling.rs"
@@ -226,3 +226,4 @@ echo "codeql-scan: OK: nothing found in ${what}, the bait was caught, and the SA
 ##		- 2026-10-23: The profiling build's crates are left out of the copy.
 ##		- 2026-10-25: A quarter of the cores by default.
 ##		- 2026-11-10: --ours.
+##		- 2026-11-30: toolkit/ goes in the copy, since the crate builds from it.

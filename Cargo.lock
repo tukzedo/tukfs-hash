@@ -887,6 +887,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bf63baf9f5039dadc247375c29eb13706706cfde997d0330d05aa63a77d8820"
 
 [[package]]
+name = "toolkit"
+version = "0.1.0"
+
+[[package]]
 name = "tukfs-hash"
 version = "1.0.0-rc.1"
 dependencies = [
@@ -897,6 +901,7 @@ dependencies = [
  "pprof",
  "rusqlite",
  "signal-hook",
+ "toolkit",
 ]
 
 [[package]]

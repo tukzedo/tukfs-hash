@@ -12,6 +12,7 @@ blake3 = "1.8"
 libc = "0.2"
 rusqlite = { version = "0.41", features = ["bundled"] }
 signal-hook = "0.3"
+toolkit = { path = "toolkit" }
 # The soak test's heap counter, and nothing else. See src/soak.rs.
 dhat = { version = "0.3", optional = true }
 # The cicd profiler's sampler, in-process since perf can't record on the dev box. Its flamegraph writer is inferno, which is CDDL-1.0, so a build with this never leaves the box. See src/profiling.rs.

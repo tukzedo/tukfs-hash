@@ -21,7 +21,7 @@ use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// A full scan, or `--verify`, which rereads only files with a known checksum. See design.md, Runs and exit codes.
@@ -251,9 +251,7 @@ impl Faults {
 }
 
 // A worker's panic is caught and fails the run, so a lock it poisoned has to stay usable. Otherwise a ClaimGuard dropped in the unwind aborts, or the reason is lost and the run isn't marked failed.
-fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-	m.lock().unwrap_or_else(PoisonError::into_inner)
-}
+use toolkit::locks::lock as locked;
 
 struct Shared {
 	stop: Arc<AtomicBool>,

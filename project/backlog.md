@@ -48,6 +48,36 @@
 	- Note: Only files that were inside the root when the walk listed them can be read this way, plus anything put under the moved folder since. Not a release blocker.
 	- Related IDs: 2026111918562704, 2026111914041556
 
+- The CodeQL scan doesn't check that its database has the shared toolkit's files.
+	- ID: 2026113005185765
+	- Type: Bug
+	- Status: Queued
+	- Priority [Feature|Enhancement] | Severity [Bug]: Low
+	- Target version: 1.0.0
+	- Opened: 20261130-051857
+	- Opened by: code review
+	- Origin: The toolkit change on branch `toolkit-pass`, which added `toolkit` to the scan's copy in `cicd/utility/codeql-scan.bash` L82 and left the checks as they were. Confirmed by reading the script and with a dry run.
+	- Incorrect behavior [Bug]: The check that the database kept every source file looks only under `src/` and `tests/`, plus the root file of each crate from the registry. The toolkit's crate isn't from the registry, so a toolkit file that's missing from the database doesn't fail the scan. The log check for "semantic analyzer unavailable" matches only `src/` and `tests/` paths too.
+	- Expected behavior [Bug]: A toolkit file that's missing from the database fails the scan.
+	- Note: A finding in a toolkit file counts in full as this project's own code. Its suppression comment would have to be put in the toolkit file, which means a change to the shared toolkit and a new copy in every project that uses it.
+
+- The fuzz test deeb9 fails under `TZ=Pacific/Kiritimati` with seed 497187, since that zone skipped 1994-12-31.
+	- ID: 2026113005185778
+	- Type: Bug
+	- Status: Queued
+	- Priority [Feature|Enhancement] | Severity [Bug]: Low
+	- Target version: 1.0.0
+	- Opened: 20261130-051857
+	- Opened by: code review
+	- Origin: The test's expectation, from `d130ec6` and `fbc2a92`. It was found during the toolkit change on branch `toolkit-pass`, and it's already on `dev` at `575cd93`. Confirmed.
+	- Steps to reproduce [Bug]:
+		- Run `fuzz_dates` in `src/util.rs` with `TZ=Pacific/Kiritimati` and `TUKFS_FUZZ_SEED=497187`.
+	- Incorrect behavior [Bug]: `parse_date` returns None for 1994-12-31, but the test expects a date for every real calendar day, so it fails.
+	- Expected behavior [Bug]: The test and `parse_date` agree on a day the local zone skipped.
+	- Reproduced [Bug]: Yes, on `dev` at `575cd93` and on `toolkit-pass`.
+	- Probable fix [Bug]: Let the test allow None for a day the local zone skipped.
+	- Note: A random seed rarely hits a skipped day under the default 1 s fuzz budget.
+
 - The xattr freshness skip trusts checksums copied from another file, or left stale, without reading the file.
 	- ID: 2026101406340902
 	- Type: Bug
@@ -1053,6 +1083,27 @@
 	- Verified: In the 2026-10-15 06:49 root run, the lock was taken on all 3 hosts before the first shutdown and released at 06:50, after all 3 were running again. Nothing else waited on it.
 	- Acceptance signoff: Self-closed after the root run.
 	- Closed: 20261015-130151
+
+- The comment at the top of `toolkit/Cargo.toml` names the shared toolkit's private folder and its test folder, so both names would be published with the repo.
+	- ID: 2026113005185752
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Priority [Feature|Enhancement] | Severity [Bug]: Avg
+	- Target version: 1.0.0
+	- Opened: 20261130-051857
+	- Opened by: code review
+	- Origin: The toolkit change on branch `toolkit-pass`, which copies the file byte for byte from the shared toolkit. Confirmed by reading `toolkit/Cargo.toml` L10 to L12.
+	- Incorrect behavior [Bug]: The comment gives the path of the folder the shared toolkit is kept in, and the name of the folder its tests are in. Neither folder is part of this repo. The content scrub doesn't look for either name.
+	- Expected behavior [Bug]: The comment says the crate is a copy of the shared toolkit, without any private names.
+	- Probable fix [Bug]: Reword the comment in the shared toolkit, then copy the file here again, since the copy isn't edited in place. The same comment is copied into every project that uses the toolkit.
+	- Note: It's published once `toolkit-pass` is pushed, so it should be fixed before then.
+	- Actual fix [Bug]: The comment was reworded in the shared toolkit, and `toolkit/Cargo.toml` was copied here again. It now says only that the crate is a copy of the shared toolkit, and neither folder name is left under `toolkit/`.
+	- Branch: toolkit-pass
+	- Test case: Not applicable, since it's a comment.
+	- Verified: `toolkit/` matches the shared toolkit byte for byte, and neither folder name is in it. `cargo check --locked --all-targets` and the content scrub's text checks pass.
+	- Acceptance signoff: Self-closed: a comment change, checked as above.
+	- Closed: 20261130-052332
 
 - `scan::tests::mount_table_lost` failed in a run with "is locked; another scan is using this database".
 	- ID: 2026112417451092

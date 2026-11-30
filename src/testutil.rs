@@ -4,166 +4,25 @@
 // What the unit tests share: a status line with each test's ID, and scratch folders under <TMPDIR>/tukfs-hash/ that are removed even when a test fails. A run that was killed leaves its folders, and the next one sweeps them once they're a day old.
 
 use std::fs;
-use std::io::{self, Write as _};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::PermissionsExt;
 use std::sync::Once;
 use std::time::Duration;
 
-/// Prints the test's status line when it's dropped at the end of the test, as a failure when that's by a panic.
-#[derive(Debug)]
-pub struct TestId(&'static str);
-
-/// Every test calls this first. A new test's ID comes from `cicd/utility/test-ids.py new`.
-pub fn test_id(id: &'static str) -> TestId {
-	TestId(id)
-}
-
-impl Drop for TestId {
-	fn drop(&mut self) {
-		let status = if std::thread::panicking() { "FAIL" } else { "PASS" };
-		// libtest names each test's thread after the test, and captures only the print macros, so a write to stderr isn't captured. One write, so another test's line can't end up in the middle of it.
-		let thread = std::thread::current();
-		let line = format!("{status} {} {}\n", self.0, thread.name().unwrap_or("?"));
-		let _ = io::stderr().write_all(line.as_bytes());
-	}
-}
+// Old helpers, now shared.
+pub use toolkit::test_id::test_id;
+pub use toolkit::testdir::Scratch;
 
 const PREFIX: &str = "test_tukfs-hash_unit_";
 // Left that long in case someone's looking at what a killed run left.
 const STALE: Duration = Duration::from_secs(86_400);
 static SWEEP: Once = Once::new();
 
-/// A test's own folder, removed when it drops, by a panic too.
-#[derive(Debug)]
-pub struct Scratch {
-	dir: PathBuf,
-	base: PathBuf,
-}
-
-impl std::ops::Deref for Scratch {
-	type Target = Path;
-	fn deref(&self) -> &Path {
-		&self.dir
-	}
-}
-
-impl AsRef<Path> for Scratch {
-	fn as_ref(&self) -> &Path {
-		&self.dir
-	}
-}
-
-impl Drop for Scratch {
-	fn drop(&mut self) {
-		if let Err(e) = safe_rm(&self.dir, &self.base) {
-			eprintln!("left {}: {e}", self.dir.display());
-		}
-	}
-}
-
-fn tag_ok(tag: &str) -> bool {
-	!tag.is_empty() && tag.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
 /// An empty <TMPDIR>/tukfs-hash/test_tukfs-hash_unit_<TAG>_<pid>. TAG is a-z, 0-9 and _, and 2 tests never share one.
 pub fn scratch(tag: &str) -> Scratch {
-	assert!(tag_ok(tag), "bad scratch tag: {tag}");
-	let base = base().unwrap_or_else(|e| panic!("no scratch base under {}: {e}", std::env::temp_dir().display()));
-	let dir = base.join(format!("{PREFIX}{tag}_{}", std::process::id()));
-	// From an earlier run that had this pid.
-	if fs::symlink_metadata(&dir).is_ok() {
-		safe_rm(&dir, &base).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-	}
-	fs::create_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-	Scratch { dir, base }
-}
-
-fn base() -> io::Result<PathBuf> {
-	let base = fs::canonicalize(std::env::temp_dir())?.join("tukfs-hash");
-	match fs::create_dir(&base) {
-		Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-		_ => {}
-	}
-	if !fs::symlink_metadata(&base)?.is_dir() || fs::canonicalize(&base)? != base {
-		return Err(io::Error::other(format!("{} is a link or not a folder", base.display())));
-	}
-	SWEEP.call_once(|| sweep(&base));
-	Ok(base)
-}
-
-/// The pid in a name `scratch()` gives, or None for any other name.
-fn pid_of(name: &str) -> Option<u32> {
-	let (tag, pid) = name.strip_prefix(PREFIX)?.rsplit_once('_')?;
-	let digits = !pid.is_empty() && !pid.starts_with('0') && pid.bytes().all(|b| b.is_ascii_digit());
-	if !tag_ok(tag) || !digits {
-		return None;
-	}
-	pid.parse().ok()
-}
-
-/// Removes what killed runs left in BASE, once it's a day old and its pid is gone. Without /proc there's no telling, so nothing is removed.
-fn sweep(base: &Path) {
-	let Ok(list) = fs::read_dir(base) else {
-		return;
-	};
-	if !Path::new("/proc/self").exists() {
-		return;
-	}
-	for e in list.flatten() {
-		let Some(pid) = e.file_name().to_str().and_then(pid_of) else {
-			continue;
-		};
-		if pid == std::process::id() || Path::new("/proc").join(pid.to_string()).exists() {
-			continue;
-		}
-		let p = e.path();
-		let old = fs::symlink_metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > STALE);
-		if old && let Err(err) = safe_rm(&p, base) {
-			eprintln!("left {}: {err}", p.display());
-		}
-	}
-}
-
-/// `remove_dir_all`, but only on what can only be a scratch folder. It needs a name that `scratch()` gives, right under BASE, with no link on the way, and it has to be ours. Nothing on another filesystem is removed.
-fn safe_rm(dir: &Path, base: &Path) -> io::Result<()> {
-	let refuse = |why: &str| Err(io::Error::other(format!("not removed, {why}")));
-	let named = dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| pid_of(n).is_some());
-	if !named || dir.parent() != Some(base) {
-		return refuse("not a scratch folder");
-	}
-	let md = fs::symlink_metadata(dir)?;
-	if !md.is_dir() {
-		return refuse("a link or not a folder");
-	}
-	if fs::canonicalize(dir)? != dir {
-		return refuse("a link on the way");
-	}
-	// /proc/self is the euid's. Miri's geteuid makes one up.
-	if md.uid() != fs::metadata("/proc/self")?.uid() {
-		return refuse("not ours");
-	}
-	remove_tree(dir, &md, md.dev())
-}
-
-fn remove_tree(dir: &Path, md: &fs::Metadata, dev: u64) -> io::Result<()> {
-	if md.dev() != dev {
-		return Err(io::Error::other(format!("not removed, {} is on another filesystem", dir.display())));
-	}
-	// A test can leave a folder it made read-only.
-	if md.mode() & 0o700 != 0o700 {
-		fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-	}
-	for e in fs::read_dir(dir)? {
-		let p = e?.path();
-		let m = fs::symlink_metadata(&p)?;
-		if m.is_dir() {
-			remove_tree(&p, &m, dev)?;
-		} else {
-			fs::remove_file(&p)?;
-		}
-	}
-	fs::remove_dir(dir)
+	let base = std::env::temp_dir().join("tukfs-hash");
+	let dir = Scratch::new(&base, PREFIX, tag).unwrap_or_else(|e| panic!("scratch {tag}: {e}"));
+	SWEEP.call_once(|| toolkit::testdir::sweep(&base, PREFIX, STALE));
+	dir
 }
 
 /// splitmix64, so a case is a pure function of its seed on every box.
@@ -365,17 +224,17 @@ mod tests {
 		let target = make("target", Some(old));
 		let link = d.join(format!("{PREFIX}link_{dead}"));
 		std::os::unix::fs::symlink(&target, &link).unwrap();
-		sweep(&d);
+		toolkit::testdir::sweep(&d, PREFIX, STALE);
 		assert!(fs::symlink_metadata(&gone).is_err());
 		for p in [&young, &live, &odd, &target] {
 			assert!(p.join("f").exists(), "{}", p.display());
 		}
 		assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
 		// A link named like one is refused even when it's old.
-		assert!(safe_rm(&link, &d).is_err());
+		assert!(toolkit::testdir::safe_remove(&link, &d, PREFIX).is_err());
 		assert!(target.join("f").exists());
 		// Not under the base it's given, so it's left.
-		assert!(safe_rm(&young, &d.join("elsewhere")).is_err());
+		assert!(toolkit::testdir::safe_remove(&young, &d.join("elsewhere"), PREFIX).is_err());
 		assert!(young.exists());
 	}
 }

@@ -4,14 +4,12 @@
 // Output that can't be written is dropped. A long scan shouldn't die because the terminal or the tee in front of it went away.
 macro_rules! out {
 	($($t:tt)*) => {{
-		use std::io::Write;
-		let _ = writeln!(std::io::stdout(), $($t)*);
+		let _ = toolkit::outln!($($t)*);
 	}};
 }
 macro_rules! err {
 	($($t:tt)*) => {{
-		use std::io::Write;
-		let _ = writeln!(std::io::stderr(), $($t)*);
+		toolkit::errln!($($t)*);
 	}};
 }
 
@@ -153,9 +151,10 @@ second signal exits 130.
 
 ";
 
+// The date comes from the toolkit now.
 fn version_line(minutes: &str) -> String {
-	match minutes.parse::<i64>() {
-		Ok(m) => format!("{VERSION} ({})", &util::fmt_local((946_684_800 + m * 60) * 1_000_000)[..10]),
+	match minutes.parse::<u64>() {
+		Ok(m) => format!("{VERSION} ({})", toolkit::time::local_date(i64::try_from(toolkit::buildnum::minutes_to_unix(m)).unwrap_or(i64::MAX))),
 		Err(_) => VERSION.to_string(),
 	}
 }
