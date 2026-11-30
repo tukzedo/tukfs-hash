@@ -139,8 +139,7 @@ pub fn parse_date(s: &str) -> Option<i64> {
 
 /// A time as local `YYYY-MM-DD HH:MM:SS`.
 pub fn fmt_local(us: i64) -> String {
-	let tm = tm_of(us);
-	format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+	toolkit::time::Civil::local(us.div_euclid(1_000_000)).date_time()
 }
 
 /// A size in binary units, such as 1.5 GiB.
